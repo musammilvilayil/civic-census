@@ -1,0 +1,11 @@
+# Class names must stay exactly like this: the platform matches them to its categories.
+path: /content/dataset
+train: train/images
+val: valid/images
+test: test/images
+
+names:
+  0: pothole
+  1: garbage
+  2: open_manhole
+  3: waterlogging
