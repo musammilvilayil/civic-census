@@ -4,14 +4,16 @@
     python run.py --create-admin   add a real admin account (for use without demo logins)
 """
 import getpass
+import json
+import os
+import socket
 import sys
 import threading
 import time
 import urllib.request
 import webbrowser
 
-PORT = 8000
-URL = f"http://localhost:{PORT}"
+FIRST_PORT = int(os.getenv("CIVIC_PORT", "8000"))
 
 
 def create_admin():
@@ -29,22 +31,45 @@ def create_admin():
     print("Admin created.")
 
 
-def open_when_ready():
+def announce(url):
+    line = "=" * 52
+    print(f"\n{line}\n  READY. Open this link:  {url}\n  Stop with Ctrl+C or by closing this window.\n{line}", flush=True)
+    if not os.getenv("CIVIC_NO_BROWSER"):
+        webbrowser.open(url)
+
+
+def already_running(url):
+    try:
+        with urllib.request.urlopen(f"{url}/api/health", timeout=2) as reply:
+            return {"ok", "ai", "demo"} <= set(json.load(reply))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def free_port():
+    for port in range(FIRST_PORT, FIRST_PORT + 20):
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", port)) != 0:
+                return port
+    sys.exit(f"No free port between {FIRST_PORT} and {FIRST_PORT + 19}.")
+
+
+def open_when_ready(url):
     for _ in range(600):
-        try:
-            urllib.request.urlopen(f"{URL}/api/health", timeout=2)
-            webbrowser.open(URL)
-            return
-        except OSError:
-            time.sleep(1)
+        if already_running(url):
+            return announce(url)
+        time.sleep(1)
 
 
 if __name__ == "__main__":
     if "--create-admin" in sys.argv:
         create_admin()
+    elif already_running(f"http://localhost:{FIRST_PORT}"):
+        announce(f"http://localhost:{FIRST_PORT}")
     else:
         import uvicorn
 
-        print(f"Starting. The browser opens at {URL} when it is ready. Press Ctrl+C to stop.")
-        threading.Thread(target=open_when_ready, daemon=True).start()
-        uvicorn.run("app.main:app", host="127.0.0.1", port=PORT, log_level="warning")
+        port = free_port()
+        print("\nStarting the server...", flush=True)
+        threading.Thread(target=open_when_ready, args=(f"http://localhost:{port}",), daemon=True).start()
+        uvicorn.run("app.main:app", host="127.0.0.1", port=port, log_level="warning")

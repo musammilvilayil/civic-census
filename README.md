@@ -1,7 +1,9 @@
 # AI-Assisted Civic Intelligence Platform
 
 ## Run cheyyaan
-`start.bat` double-click cheyyuka. Server ready aakumbol browser-il http://localhost:8000 thaane thurakkum. Nirthaan aa window-il `Ctrl+C`.
+**`setup.bat` double-click cheyyuka.** Athu computer check cheyyum: Python, Visual C++ runtime, packages, website, AI models. Illaathathu install cheyyum (Windows chodichaal **Y / Yes** kodukkuka), server run aakkum, link kaanikkum (sadharana http://localhost:8000) browser-il thurakkum. Nirthaan `Ctrl+C`.
+
+Aadyathe thavana internet venam, 10-20 minute edukkaam. Pinne ella thavanayum ithe file; vegam thurakkum. Onnum maattaathe check mathram: `setup.bat -CheckOnly`. Windows 10/11 (64-bit) mathram.
 
 Sign in page-il demo buttons: **Citizen, Field worker, Authority, Admin**. Password venda.
 
@@ -47,7 +49,7 @@ Data fresh aakkaan: server nirthi `backend/data/` folder delete cheyyuka.
 Aadyathe setup, map tiles (OpenStreetMap). Bakki ellaam local aanu.
 
 ## Mattoru computer-il
-`civic-platform` folder copy cheyyuka (`backend/.venv`, `frontend/node_modules` ozhivaakki). Python 3.12, Node.js, Git venam. Aadyathe run-il ~600 MB download aakum.
+GitHub-il ninnu **Code > Download ZIP**, extract cheyth `setup.bat` double-click cheyyuka. Venda programs athu thanne install cheyyum. `winget` illaatha pazhaya Windows-il download link kaanikkum. Disk-il kurach GB sthalam venam.
 
 ## Code
 - `backend/app/` API, rules (`logic.py`), AI (`ai.py`)
