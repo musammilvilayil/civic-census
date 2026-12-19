@@ -8,12 +8,13 @@ Aadyathe thavana internet venam, 10-20 minute edukkaam. Pinne ella thavanayum it
 Moonnu tharam users: **Normal user** (sign in venda, nere report cheyyaam), **Authority**, **Admin**. Staff sign in page-il Authority-kkum Admin-num demo buttons undu; password venda.
 
 ## Demo kaanikkenda vidham (5 minute)
-1. **Normal user** (sign in illaathe) → Report an issue → Pothole → photo (AI box kaanam) → location Paripally aduthu → send. Tracking ID kittum, 10 km-nullile ettavum aduthulla authority-kku thaane pokum.
+1. **Normal user** (sign in illaathe) → Report an issue → Pothole → photo ([test-images](test-images/README.md)-il 9 category, 5 photo veetham undu; AI box kaanam) → location Paripally aduthu → send. Tracking ID kittum, 10 km-nullile ettavum aduthulla authority-kku thaane pokum.
 2. Athe sthalathu veendum report cheythaal **duplicate** aayi merge aakum, priority koodum.
-3. Staff sign in → **Authority** → Dashboard → complaint → Start work → after photo → Mark resolved. ("I am busy" ennathu 10 km-nullile aduthha authority-kku maattum.)
+3. Staff sign in → **Authority** → Dashboard → "Needs you"-ile complaint → Start work → after photo → Mark resolved. ("I am busy" ennathu 10 km-nullile aduthha authority-kku maattum.)
 4. Sign out → **My reports** → rating → complaint Closed.
-5. **Admin** → Dashboard (map, stats) → oru complaint → "Demo: miss the deadline now" → **escalation** + reassign.
-6. Footer → **Join as an authority** → location koduthu request ayakkuka → Admin → People → map-il area nokki Approve cheyyuka.
+5. **Admin** → Dashboard → oru complaint → "Demo: miss the deadline now" → **escalation** + reassign.
+6. **Statistics** page-il ennangal, samayam, rating; Dashboard-il **Map** button map kaanikkum.
+7. Footer → **Join as an authority** → location koduthu request ayakkuka → Admin → People → map-il area nokki Approve cheyyuka.
 
 Authority demo button Paripally Authority aanu; Chathannoor, Kollam Town authority-kalum undu.
 
@@ -60,5 +61,6 @@ GitHub-il ninnu **Code > Download ZIP**, extract cheyth `setup.bat` double-click
 - `backend/app/` API, rules (`logic.py`), AI (`ai.py`)
 - `backend/tests/` tests: `.venv\Scripts\python -m pytest`
 - `frontend/src/` React website; maattiyaal `npm run build`
+- `test-images/` upload cheythu nokkaan 45 photos, credits
 - `ml/` training notebook
 - Ultralytics YOLO AGPL-3.0 license aanu; commercial use-nu munpu nokkuka.
