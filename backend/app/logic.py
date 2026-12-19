@@ -6,7 +6,7 @@ import threading
 from datetime import timedelta
 from email.message import EmailMessage
 
-from sqlalchemy import func, select
+from sqlalchemy import or_, select
 
 from . import ai, config
 from .models import (DONE, Category, Complaint, ComplaintUpdate, CriticalSite, Notification,
@@ -53,7 +53,7 @@ def location_criticality(db, complaint: Complaint) -> tuple[int, list[str]]:
 
 def score(db, complaint: Complaint, category: Category) -> None:
     """Fill severity and priority. Confidence is never used as severity."""
-    same = [b for b in complaint.boxes or [] if b["issue"] == category.key]
+    same = [b for b in complaint.boxes or [] if b["issue"] == category.key and b["box"]]
     area = max(((b["box"][2] - b["box"][0]) * (b["box"][3] - b["box"][1]) for b in same), default=0.0)
     severity = min(100, category.base_severity + round(min(area, 0.5) * 50))
     location, reasons = location_criticality(db, complaint)
@@ -127,7 +127,7 @@ def notify(db, user: User | None, complaint: Complaint, message: str) -> None:
     if user is None:
         return
     db.add(Notification(user_id=user.id, complaint_id=complaint.id, message=message[:300]))
-    if config.SMTP_HOST:
+    if config.SMTP_HOST and user.role != "citizen":  # normal users have no email address
         threading.Thread(target=_send_email, daemon=True,
                          args=(user.email, f"{complaint.tracking_id}: update", message)).start()
 
@@ -139,11 +139,10 @@ def reporters(db, complaint: Complaint) -> list[User]:
     return list(db.scalars(select(User).where(User.id.in_(ids))))
 
 
-def officers(db, department_id: int) -> list[User]:
-    return list(db.scalars(select(User).where(
-        User.approved,
-        (User.role == "admin") | ((User.role == "authority") & (User.department_id == department_id)),
-    )))
+def officers(db, complaint: Complaint) -> list[User]:
+    """Everyone who can act on it: the admins and the authorities in charge of that place."""
+    admins = db.scalars(select(User).where(User.role == "admin", User.approved))
+    return [*admins, *authorities_near(db, complaint)]
 
 
 def set_status(db, complaint: Complaint, status: str, by: User | None, remarks: str = "",
@@ -161,42 +160,63 @@ def set_status(db, complaint: Complaint, status: str, by: User | None, remarks: 
 
 # ---------------------------------------------------------------- assignment
 
-def pick_worker(db, complaint: Complaint, exclude: set[int] = frozenset()) -> User | None:
-    """Same department, available; own zone first, then fewest open tasks."""
-    workers = [w for w in db.scalars(select(User).where(
-        User.role == "worker", User.approved, User.available,
-        User.department_id == complaint.department_id,
-    )) if w.id not in exclude]
-    if not workers:
-        return None
-    load = dict(db.execute(
-        select(Complaint.assigned_to, func.count()).where(
-            Complaint.status.not_in(DONE), Complaint.parent_id.is_(None),
-        ).group_by(Complaint.assigned_to)
-    ).all())
-    return min(workers, key=lambda w: (w.zone_id != complaint.zone_id, load.get(w.id, 0), w.id))
+def metres_between(user: User, complaint: Complaint) -> float:
+    return distance_m(user.latitude, user.longitude, complaint.latitude, complaint.longitude)
 
 
-def assign(db, complaint: Complaint, worker: User, by: User | None, remarks: str = "") -> None:
-    complaint.assigned_to, complaint.worker = worker.id, worker
+def in_charge(user: User, complaint: Complaint) -> bool:
+    """An authority handles what is inside their area, and anything the admin gave them."""
+    return complaint.assigned_to == user.id or metres_between(user, complaint) <= config.AUTHORITY_RADIUS_KM * 1000
+
+
+def around(user: User):
+    """SQL for the square that holds an authority's area. in_charge() then trims it to the circle."""
+    up = config.AUTHORITY_RADIUS_KM / 111  # one degree of latitude is a little over 111 km
+    side = up / max(0.05, math.cos(math.radians(user.latitude)))
+    return or_(Complaint.assigned_to == user.id,
+               Complaint.latitude.between(user.latitude - up, user.latitude + up)
+               & Complaint.longitude.between(user.longitude - side, user.longitude + side))
+
+
+def authorities_near(db, complaint: Complaint) -> list[User]:
+    """Approved authorities whose area holds this place, nearest first."""
+    everyone = db.scalars(select(User).where(User.role == "authority", User.approved)).all()
+    near = [u for u in everyone if metres_between(u, complaint) <= config.AUTHORITY_RADIUS_KM * 1000]
+    return sorted(near, key=lambda u: (metres_between(u, complaint), u.id))
+
+
+def assign(db, complaint: Complaint, authority: User, by: User | None, remarks: str = "") -> None:
+    complaint.assigned_to, complaint.authority = authority.id, authority
     complaint.due_at = now() + timedelta(hours=config.SLA_HOURS[complaint.priority])
     complaint.review_reason = None
-    set_status(db, complaint, "Assigned", by, remarks or f"Assigned to {worker.name}")
-    notify(db, worker, complaint,
+    set_status(db, complaint, "Assigned", by, remarks or f"Assigned to {authority.name}")
+    notify(db, authority, complaint,
            f"New {complaint.priority.lower()} priority task: {complaint.category.name} ({complaint.tracking_id}).")
 
 
 def auto_assign(db, complaint: Complaint, exclude: set[int] = frozenset(), by: User | None = None) -> bool:
-    worker = pick_worker(db, complaint, exclude)
-    if worker is None:
-        complaint.assigned_to, complaint.worker = None, None
-        complaint.due_at = now() + timedelta(hours=config.SLA_HOURS[complaint.priority])
-        for officer in officers(db, complaint.department_id):
-            notify(db, officer, complaint,
-                   f"No worker is free for {complaint.tracking_id}. Assign it manually.")
-        return False
-    assign(db, complaint, worker, by, f"Auto-assigned to {worker.name}")
-    return True
+    """Give it to the nearest authority. Without one it waits, and the admins are told."""
+    authority = next((u for u in authorities_near(db, complaint) if u.id not in exclude), None)
+    if authority:
+        assign(db, complaint, authority, by, f"Sent to {authority.name}, the nearest authority")
+        return True
+    complaint.assigned_to, complaint.authority = None, None
+    complaint.due_at = now() + timedelta(hours=config.SLA_HOURS[complaint.priority])
+    if complaint.status != "Submitted":
+        set_status(db, complaint, "Submitted", by, "Waiting for an authority in this area", tell_citizen=False)
+    for admin in db.scalars(select(User).where(User.role == "admin", User.approved)):
+        notify(db, admin, complaint,
+               f"No authority within {config.AUTHORITY_RADIUS_KM} km of {complaint.tracking_id}. Assign it yourself.")
+    return False
+
+
+def take_waiting(db, authority: User, by: User) -> None:
+    """A newly approved authority gets what was waiting in their area."""
+    for complaint in db.scalars(select(Complaint).where(
+            Complaint.assigned_to.is_(None), Complaint.parent_id.is_(None), Complaint.status == "Submitted",
+            around(authority))).all():
+        if in_charge(authority, complaint):
+            auto_assign(db, complaint, by=by)
 
 
 def escalate_overdue(db) -> int:
@@ -209,15 +229,15 @@ def escalate_overdue(db) -> int:
         complaint.escalated = True
         db.add(ComplaintUpdate(complaint_id=complaint.id, status=complaint.status,
                                remarks="Escalated: deadline passed"))
-        for officer in officers(db, complaint.department_id):
+        for officer in officers(db, complaint):
             notify(db, officer, complaint,
                    f"Overdue: {complaint.category.name} ({complaint.tracking_id}) has been escalated.")
-        if complaint.status == "Assigned":  # the worker never started
-            previous = complaint.worker
-            replacement = pick_worker(db, complaint, {complaint.assigned_to})
+        if complaint.status == "Assigned":  # work never started: try the next nearest authority
+            previous = complaint.authority
+            replacement = next((u for u in authorities_near(db, complaint) if u.id != complaint.assigned_to), None)
             if replacement:
                 notify(db, previous, complaint,
-                       f"{complaint.tracking_id} was moved to another worker (deadline passed).")
+                       f"{complaint.tracking_id} was moved to {replacement.name} (deadline passed).")
                 assign(db, complaint, replacement, None, f"Reassigned to {replacement.name} after timeout")
     db.commit()
     return len(overdue)

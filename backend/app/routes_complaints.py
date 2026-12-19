@@ -2,7 +2,7 @@ import io
 import secrets
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -51,20 +51,15 @@ def analyse(name: str, category: Category) -> tuple[list[dict], str | None, floa
     return boxes, detected, confidence, reason
 
 
-def visible(complaint: Complaint, user: User, db) -> bool:
+def visible(complaint: Complaint, user: User) -> bool:
     if user.role == "admin" or complaint.user_id == user.id:
         return True
-    if user.role == "authority":
-        return complaint.department_id == user.department_id
-    if user.role == "worker":
-        main = complaint.parent or complaint
-        return main.assigned_to == user.id
-    return False
+    return user.role == "authority" and logic.in_charge(user, complaint.parent or complaint)
 
 
 def get_visible(db, complaint_id: int, user: User) -> Complaint:
     complaint = db.get(Complaint, complaint_id)
-    if not complaint or not visible(complaint, user, db):
+    if not complaint or not visible(complaint, user):
         raise HTTPException(404, "Complaint not found.")
     return complaint
 
@@ -80,14 +75,14 @@ def meta(db=Depends(get_db)):
         "zones": [{"id": z.id, "name": z.name, "latitude": z.latitude, "longitude": z.longitude}
                   for z in db.scalars(select(Zone).order_by(Zone.id))],
         "hazards": list(logic.HAZARDS), "ai": ai.mode(), "demo": config.DEMO_MODE,
+        "radius_km": config.AUTHORITY_RADIUS_KM,
     }
 
 
 @router.post("/analyse")
-def preview(photo: UploadFile = File(...), category_id: int = Form(...),
-            user: User = Depends(auth.current_user), db=Depends(get_db)):
+def preview(request: Request, photo: UploadFile = File(...), category_id: int = Form(...), db=Depends(get_db)):
     """Instant AI result while the citizen is still filling the form. Nothing is stored."""
-    auth.throttle(f"analyse:{user.id}", limit=40)
+    auth.throttle(f"analyse:{request.client.host}", limit=40)
     category = db.get(Category, category_id)
     if not category:
         raise HTTPException(422, "Choose a category.")
@@ -106,6 +101,8 @@ def preview(photo: UploadFile = File(...), category_id: int = Form(...),
 
 @router.post("/complaints", status_code=201)
 def create(
+    request: Request,
+    response: Response,
     category_id: int = Form(...),
     latitude: float = Form(..., ge=-90, le=90),
     longitude: float = Form(..., ge=-180, le=180),
@@ -113,15 +110,19 @@ def create(
     address: str = Form("", max_length=200),
     hazards: str = Form(""),
     photo: UploadFile = File(...),
-    user: User = Depends(auth.require("citizen")),
+    user: User | None = Depends(auth.visitor),
     db=Depends(get_db),
 ):
-    auth.throttle(f"create:{user.id}", limit=30, window=3600)
+    """Anyone can report, without an account."""
+    if user and user.role != "citizen":
+        raise HTTPException(403, "Sign out to report an issue as a normal user.")
+    auth.throttle(f"create:{request.client.host}", limit=30, window=3600)
     category = db.get(Category, category_id)
     if not category or not category.active:
         raise HTTPException(422, "Choose a category.")
     name = save_photo(photo)
     boxes, detected, confidence, reason = analyse(name, category)
+    user = user or auth.new_guest(response, db)
 
     while True:
         tracking = f"CIV-{now().year}-{secrets.randbelow(900000) + 100000}"
@@ -160,7 +161,7 @@ def create(
         logic.set_status(db, complaint, "Submitted", user, "Complaint received", tell_citizen=False)
         if reason:
             logic.set_status(db, complaint, "Under Review", None, reason)
-            for officer in logic.officers(db, complaint.department_id):
+            for officer in logic.officers(db, complaint):
                 logic.notify(db, officer, complaint, f"{tracking} needs review: {reason}")
         else:
             logic.auto_assign(db, complaint)
@@ -179,10 +180,8 @@ def list_complaints(
         query = query.where(Complaint.user_id == user.id)
     else:
         query = query.where(Complaint.parent_id.is_(None))
-        if user.role == "worker":
-            query = query.where(Complaint.assigned_to == user.id)
-        elif user.role == "authority":
-            query = query.where(Complaint.department_id == user.department_id)
+        if user.role == "authority":
+            query = query.where(logic.around(user))
     if priority:
         query = query.where(Complaint.priority == priority)
     if status:
@@ -197,7 +196,7 @@ def list_complaints(
     else:
         query = query.order_by(Complaint.status.in_(DONE), Complaint.escalated.desc(),
                                Complaint.priority_score.desc(), Complaint.id)
-    rows = db.scalars(query.limit(500)).all()
+    rows = [row for row in db.scalars(query) if visible(row, user)][:500]
     result = []
     for row in rows:
         data = views.complaint(row)

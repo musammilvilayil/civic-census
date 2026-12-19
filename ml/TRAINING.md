@@ -1,6 +1,30 @@
 # Swantham model train cheyyaan
 
-Ippo system official **YOLOE-26** model aanu upayogikkunnathu (training illaathe, vaakkukal vechu detect cheyyunnu). Swantham model undakkiyaal accuracy koodum, report-il kaanikkaan numbers-um kittum.
+Ippo system **CLIP ViT-B/16** + train cheytha oru cheriya head (`backend/app/issue_head.json`) aanu prashnam ethaanennu parayaan upayogikkunnathu; **YOLOE-26** box kandupidikkaan maathram. Box kooduthal kruthyamaakaan, mAP numbers report-il kaanikkaan, thaazhe ullathu pole swantham YOLO model train cheyyuka.
+
+## Ippozhathe head engane train cheythu
+1,244 photos, 5 class (4 prashnam + "other"). CLIP-nte text arivil ninnu thudangi logistic regression. 5-fold cross-validation: average 94% per class (open manhole 87%, other 86%; garbage photos CLIP vechu thiranjeduthathaanu, athukondu athinte number viswasikkaruthu).
+
+| Photos | Source | License |
+|---|---|---|
+| Pothole | Programmer-RD-AI/road-issues-detection-dataset (Hugging Face) | CC0 1.0 |
+| Pothole, normal road | tuklu/potholes_garbage (Hugging Face) | MIT |
+| Open manhole, closed manhole | manhole-4.1, shengteng (Roboflow Universe); liup93/manhole (Hugging Face) | CC BY 4.0 |
+| Garbage | Shynuaa/Street-garbage (Hugging Face) | MIT |
+| Waterlogging, normal road | Wikimedia Commons | Photo-yude page-il (CC / public domain) |
+
+Report-il ee sources cite cheyyuka. Test photos (123) Wikimedia Commons-il ninnaanu; training-il illa.
+
+| Test | Pazhaya model | Ippol |
+|---|---|---|
+| Pothole | 1/24 | 21/24 |
+| Garbage | 6/14 | 13/14 |
+| Open manhole | 2/5 | 5/5 |
+| Waterlogging | 21/32 | 32/32 |
+| Prashnam illa | 38/48 | 47/48 |
+| **Aake** | **68/123 (55%)** | **118/123 (96%)** |
+
+Sradhikkuka: road-issues dataset-ile "Littering Garbage", "Damaged Road" folder-ukalil thettaaya photos aanu kooduthal (vrithiyulla road, speed bump). Ava upayogikkaruthu.
 
 ## 1. Photo sekharikkuka
 - 4 class: `pothole`, `garbage`, `open_manhole`, `waterlogging`

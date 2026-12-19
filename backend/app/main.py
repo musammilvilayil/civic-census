@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 
 from . import ai, config, logic, seed
-from .db import Base, Session, engine
+from .db import Session, prepare
 from .routes_accounts import router as accounts
 from .routes_complaints import router as complaints
 from .routes_manage import router as manage
@@ -30,7 +30,7 @@ async def _escalation_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)
+    prepare()
     with Session() as db:
         seed.run(db)
     log.info("AI mode: %s", await run_in_threadpool(ai.load))

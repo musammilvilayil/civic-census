@@ -21,7 +21,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data
 }
 
-export const home = { citizen: '/my', worker: '/tasks', authority: '/dashboard', admin: '/dashboard' }
+export const home = { citizen: '/my', authority: '/dashboard', admin: '/dashboard' }
 
 export const when = (iso) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''

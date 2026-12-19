@@ -18,9 +18,9 @@ FIRST_PORT = int(os.getenv("CIVIC_PORT", "8000"))
 
 def create_admin():
     from app import seed
-    from app.db import Base, Session, engine
+    from app.db import Session, prepare
 
-    Base.metadata.create_all(engine)
+    prepare()
     name, email = input("Name: ").strip(), input("Email: ").strip()
     password = getpass.getpass("Password (8+ characters): ")
     if len(password) < 8 or "@" not in email:

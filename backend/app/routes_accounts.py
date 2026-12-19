@@ -4,20 +4,19 @@ from sqlalchemy import select
 
 from . import auth, config, views
 from .db import get_db
-from .models import Department, Notification, User, Zone
+from .models import Notification, User
 
 router = APIRouter()
-DEMO_ACCOUNTS = {"citizen": "citizen@demo.test", "worker": "worker.roads@demo.test",
-                 "authority": "authority.roads@demo.test", "admin": "admin@demo.test"}
+DEMO_ACCOUNTS = {"authority": "authority.paripally@demo.test", "admin": "admin@demo.test"}
 
 
 class Register(BaseModel):
+    """An authority asks to join, with the location they will be in charge of."""
     name: str = Field(min_length=2, max_length=80)
     email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=8, max_length=72)
-    role: str = Field("citizen", pattern="^(citizen|worker|authority)$")
-    department_id: int | None = None
-    zone_id: int | None = None
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 
 class Login(BaseModel):
@@ -26,32 +25,24 @@ class Login(BaseModel):
 
 
 @router.post("/auth/register")
-def register(body: Register, request: Request, response: Response, db=Depends(get_db)):
+def register(body: Register, request: Request, db=Depends(get_db)):
     auth.throttle(f"register:{request.client.host}", limit=20)
     email = body.email.strip().lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(409, "An account with this email already exists.")
-    staff = body.role != "citizen"
-    if staff and not db.get(Department, body.department_id or 0):
-        raise HTTPException(422, "Choose your department.")
-    user = User(name=body.name.strip(), email=email, role=body.role,
-                password_hash=auth.hash_password(body.password),
-                department_id=body.department_id if staff else None,
-                zone_id=body.zone_id if staff and db.get(Zone, body.zone_id or 0) else None,
-                approved=not staff)  # staff accounts wait for an admin
-    db.add(user)
+    db.add(User(name=body.name.strip(), email=email, role="authority", password_hash=auth.hash_password(body.password),
+                latitude=body.latitude, longitude=body.longitude, approved=False))  # waits for an admin
+    for admin in db.scalars(select(User).where(User.role == "admin", User.approved)):
+        db.add(Notification(user_id=admin.id, message=f"{body.name.strip()} asks to join as an authority."))
     db.commit()
-    db.refresh(user)
-    if user.approved:
-        auth.sign_in(response, user)
-    return {"user": views.user(user), "pending": staff}
+    return {"pending": True}
 
 
 @router.post("/auth/login")
 def login(body: Login, request: Request, response: Response, db=Depends(get_db)):
     email = body.email.strip().lower()
     auth.throttle(f"login:{request.client.host}:{email}")
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email, User.role.in_(auth.STAFF)))
     if not user or not auth.check_password(body.password, user.password_hash):
         raise HTTPException(401, "Wrong email or password.")
     if not user.approved:
@@ -78,22 +69,8 @@ def logout(response: Response):
 
 
 @router.get("/auth/me")
-def me(request: Request, db=Depends(get_db)):
-    try:
-        return {"user": views.user(auth.current_user(request, db))}
-    except HTTPException:
-        return {"user": None}  # a visitor, not an error
-
-
-class Availability(BaseModel):
-    available: bool
-
-
-@router.post("/auth/availability")
-def availability(body: Availability, user: User = Depends(auth.require("worker")), db=Depends(get_db)):
-    user.available = body.available
-    db.commit()
-    return {"user": views.user(user)}
+def me(user: User | None = Depends(auth.visitor)):
+    return {"user": views.user(user) if user else None}
 
 
 @router.get("/notifications")

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, words } from '../api.js'
 import { useSession } from '../App.jsx'
-import { CategoryIcon, Error, Map, Photo } from '../components.jsx'
+import { CategoryIcon, Error, LocationPicker, Photo } from '../components.jsx'
 
 const STEPS = ['Issue', 'Photo', 'Location', 'Details', 'Review']
 const HAZARDS = {
@@ -11,7 +11,7 @@ const HAZARDS = {
 }
 
 export default function Report() {
-  const { meta } = useSession()
+  const { meta, loadUser } = useSession()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const preset = Number(params.get('category')) || null
@@ -22,7 +22,6 @@ export default function Report() {
   const [analysis, setAnalysis] = useState(null)
   const [checking, setChecking] = useState(false)
   const [point, setPoint] = useState(null)
-  const [locating, setLocating] = useState(false)
   const [details, setDetails] = useState({ address: '', description: '', hazards: [] })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -50,17 +49,6 @@ export default function Report() {
     return () => { current = false }
   }, [photo, categoryId])
 
-  const locate = () => {
-    setError('')
-    if (!navigator.geolocation) return setError('This browser cannot share location. Tap the map instead.')
-    setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      (p) => { setPoint([p.coords.latitude, p.coords.longitude]); setLocating(false) },
-      () => { setError('Could not get your location. Tap the map instead.'); setLocating(false) },
-      { enableHighAccuracy: true, timeout: 12000 },
-    )
-  }
-
   const submit = async () => {
     setBusy(true)
     setError('')
@@ -74,6 +62,7 @@ export default function Report() {
     body.append('photo', photo)
     try {
       const created = await api('/complaints', { method: 'POST', body })
+      await loadUser() // the first report makes this browser a known normal user
       navigate(`/complaint/${created.id}`, { state: { created: true } })
     } catch (e) {
       setError(e.message)
@@ -121,10 +110,10 @@ export default function Report() {
             {analysis && (
               <div className={`ai-note ${analysis.review_reason ? 'warn' : ''}`} role="status">
                 {analysis.review_reason
-                  ? <p>{analysis.review_reason} You can still send it; an officer will check.</p>
+                  ? <p>{analysis.review_reason} You can still send it; the authority will check.</p>
                   : analysis.detected_issue === category.key
                     ? <p>AI sees a <b>{category.name.toLowerCase()}</b> ({Math.round(analysis.confidence * 100)}% confidence).</p>
-                    : <p>This category is checked by the department, not by AI.</p>}
+                    : <p>This category is checked by the authority, not by AI.</p>}
                 {analysis.suggestion && (
                   <button type="button" className="button ghost small" onClick={() => setCategoryId(analysis.suggestion.id)}>
                     Change to {analysis.suggestion.name}
@@ -139,12 +128,7 @@ export default function Report() {
           <>
             <h2>Where is it?</h2>
             <p className="muted">Use your location, or tap the exact spot on the map.</p>
-            <button type="button" className="button ghost" onClick={locate} disabled={locating}>{locating ? 'Finding you…' : 'Use my location'}</button>
-            <Map centre={[meta.zones[0].latitude, meta.zones[0].longitude]} value={point} onPick={setPoint} height={340} />
-            <div className="coords">
-              <label>Latitude<input type="number" step="any" value={point?.[0] ?? ''} onChange={(e) => e.target.value && setPoint([Number(e.target.value), point?.[1] ?? meta.zones[0].longitude])} /></label>
-              <label>Longitude<input type="number" step="any" value={point?.[1] ?? ''} onChange={(e) => e.target.value && setPoint([point?.[0] ?? meta.zones[0].latitude, Number(e.target.value)])} /></label>
-            </div>
+            <LocationPicker centre={[meta.zones[0].latitude, meta.zones[0].longitude]} value={point} onChange={setPoint} />
           </>
         )}
 
@@ -168,7 +152,7 @@ export default function Report() {
             <Photo src={preview} boxes={analysis?.boxes} issue={category.key} alt="Your photo" />
             <dl className="facts">
               <dt>Issue</dt><dd>{category.name}</dd>
-              <dt>Goes to</dt><dd>{category.department}</dd>
+              <dt>Goes to</dt><dd>The nearest authority within {meta.radius_km} km</dd>
               <dt>Location</dt><dd>{details.address || `${point[0].toFixed(5)}, ${point[1].toFixed(5)}`}</dd>
               <dt>Description</dt><dd>{details.description || 'None'}</dd>
               <dt>Extra danger</dt><dd>{details.hazards.map(words).join(', ') || 'None'}</dd>

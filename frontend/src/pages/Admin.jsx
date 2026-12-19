@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
 import { useSession } from '../App.jsx'
-import { Error } from '../components.jsx'
+import { Error, Map } from '../components.jsx'
 
 function useRows(path) {
   const [rows, setRows] = useState([])
@@ -23,20 +23,23 @@ function useRows(path) {
 }
 
 export function Users() {
-  const { user } = useSession()
+  const { user, meta } = useSession()
   const { rows, error, run } = useRows('/users')
+  const areas = useMemo(() => rows.filter((u) => u.role === 'authority')
+    .map((u) => ({ ...u, km: meta.radius_km, waiting: !u.approved })), [rows, meta.radius_km])
   return (
     <div className="wide">
       <h1>People</h1>
-      <p className="muted">Staff accounts stay locked until you approve them.</p>
+      <p className="muted">An authority is in charge of the {meta.radius_km} km around their location, once you approve them. Amber circles are not approved.</p>
       <Error message={error} />
+      {areas.length > 0 && <Map fit centre={[areas[0].latitude, areas[0].longitude]} areas={areas} height={340} />}
       <div className="table card">
         <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Account</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Location</th><th>Account</th></tr></thead>
           <tbody>
             {rows.map((u) => (
               <tr key={u.id}>
-                <td>{u.name}{!u.approved && <span className="chip p-medium waiting">Waiting</span>}</td><td>{u.email}</td><td className="cap">{u.role}</td><td>{u.department || '–'}</td>
+                <td>{u.name}{!u.approved && <span className="chip p-medium waiting">Waiting</span>}</td><td>{u.email}</td><td className="cap">{u.role}</td><td>{u.latitude == null ? '–' : `${u.latitude.toFixed(4)}, ${u.longitude.toFixed(4)}`}</td>
                 <td>
                   {u.id === user.id ? 'You' : (
                     <button className={`button small ${u.approved ? 'ghost' : 'accent'}`} onClick={() => run(`/users/${u.id}`, { approved: !u.approved })}>

@@ -5,35 +5,38 @@
 
 Aadyathe thavana internet venam, 10-20 minute edukkaam. Pinne ella thavanayum ithe file; vegam thurakkum. Onnum maattaathe check mathram: `setup.bat -CheckOnly`. Windows 10/11 (64-bit) mathram.
 
-Sign in page-il demo buttons: **Citizen, Field worker, Authority, Admin**. Password venda.
+Moonnu tharam users: **Normal user** (sign in venda, nere report cheyyaam), **Authority**, **Admin**. Staff sign in page-il Authority-kkum Admin-num demo buttons undu; password venda.
 
 ## Demo kaanikkenda vidham (5 minute)
-1. **Citizen** → Report an issue → Pothole → photo (AI box kaanam) → location → send. Tracking ID kittum, worker thaane assign aakum.
+1. **Normal user** (sign in illaathe) → Report an issue → Pothole → photo (AI box kaanam) → location Paripally aduthu → send. Tracking ID kittum, 10 km-nullile ettavum aduthulla authority-kku thaane pokum.
 2. Athe sthalathu veendum report cheythaal **duplicate** aayi merge aakum, priority koodum.
-3. **Field worker** → My tasks → Start work → after photo → Mark resolved. ("I am busy" ennathu mattoru worker-kku maattum.)
-4. **Citizen** → rating → complaint Closed.
+3. Staff sign in → **Authority** → Dashboard → complaint → Start work → after photo → Mark resolved. ("I am busy" ennathu 10 km-nullile aduthha authority-kku maattum.)
+4. Sign out → **My reports** → rating → complaint Closed.
 5. **Admin** → Dashboard (map, stats) → oru complaint → "Demo: miss the deadline now" → **escalation** + reassign.
-6. People page-il puthiya staff account approve cheyyuka.
+6. Footer → **Join as an authority** → location koduthu request ayakkuka → Admin → People → map-il area nokki Approve cheyyuka.
 
-Road Maintenance-nte demo worker/authority aanu buttons-il. Athukondu worker screen kaanaan Pothole report cheyyuka, location Paripally aduthu.
+Authority demo button Paripally Authority aanu; Chathannoor, Kollam Town authority-kalum undu.
 
 ## Enthokke undu
 | Report-ile / diagram-ile feature | Engane |
 |---|---|
-| Image detection, confidence | YOLOE-26 (allenkil ningalude `models/civic.pt`) |
+| Image detection, confidence | CLIP + train cheytha head prashnam enthanennu parayum, YOLOE-26 sthalam (box) kandupidikkum (allenkil ningalude `models/civic.pt`) |
 | Severity, priority | Severity 40% + location 25% + report count 20% + confidence 15%; open manhole, electric line ennivakku minimum High |
 | Duplicate detection | 50 m + same category + image similarity (10 m-nullil aanenkil similarity venda) |
-| Auto assign / routing | Department → zone → ettavum kuravu task ulla worker |
+| Auto assign / routing | 10 km-nullile ettavum aduthulla authority. Aarum illenkil admin-nu ariyippu pokum; puthiya authority approve aayaal kaathirikkunnava avarkku pokum |
 | Escalation | High 24 h, Medium 72 h, Low 7 days |
 | Notification | App-il; email SMTP setting koduthaal |
-| Roles | Citizen, worker, authority, admin; staff-nu admin approval |
+| Users | Normal user (account illa; report cheytha browser orkkum, mattu device-il tracking ID), authority (location + admin approval, 10 km), admin |
 | Tracking, before/after, rating | Undu |
 
 **Illaathathu:** IVR voice call, SMS (paid service venam), native mobile app (website phone-il work aakum), online hosting.
 
 ## AI-ye kurichu satyam
-- Training cheyyaatha model aanu ippo. Oru pothole photo-yil test cheythu (65–68% confidence). Garbage, manhole, waterlogging photos-il **test cheythittilla**.
-- AI-kku sure allenkil complaint "Under Review" aakum; officer category confirm cheyyum.
+- Training-il upayogikkaatha 123 real photos-il test cheythu: **96% sheri** (pazhaya model 55%). Pothole 21/24, garbage 13/14, open manhole 5/5, waterlogging 32/32, prashnam illaatha photo 47/48.
+- Cheriya test aanu; open manhole 5 photo maathram. Keralathile photos vechu veendum test cheyyuka.
+- Vellam niranja pothole chilappol waterlogging aayi kaanikkum. Box ellaa photo-yilum kittilla; chilappol cheriya bhaagam maathram kaanikkum.
+- Water leakage, streetlight, road damage AI nokkilla; authority nokkum.
+- AI-kku sure allenkil complaint "Under Review" aakum; authority allenkil admin category confirm cheyyum.
 - Nalla accuracy-kku: [ml/TRAINING.md](ml/TRAINING.md).
 
 ## Settings (environment variables)
@@ -43,7 +46,9 @@ Road Maintenance-nte demo worker/authority aanu buttons-il. Athukondu worker scr
 | `DATABASE_URL` | MySQL-lekku: `mysql+pymysql://user:password@localhost/civic` (MySQL-il test cheythittilla) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Email notification (test cheythittilla) |
 
-Data fresh aakkaan: server nirthi `backend/data/` folder delete cheyyuka.
+Data fresh aakkaan: server nirthi `backend/data/` folder delete cheyyuka. Pazhaya version-nte database undenkil athu `civic-old-...db` aayi maatti vechu puthiyathu thudangum.
+
+10 km maattaan: `backend/app/config.py`-il `AUTHORITY_RADIUS_KM`.
 
 ## Internet venda sthalangal
 Aadyathe setup, map tiles (OpenStreetMap). Bakki ellaam local aanu.

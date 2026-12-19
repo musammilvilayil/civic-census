@@ -1,4 +1,4 @@
-"""Actions for workers, authorities and the admin."""
+"""Actions for authorities and the admin."""
 from collections import Counter
 from datetime import timedelta
 
@@ -9,10 +9,9 @@ from sqlalchemy import select
 from . import auth, config, logic, views
 from .db import get_db
 from .models import DONE, Category, Complaint, Department, Feedback, User, now
-from .routes_complaints import get_visible, save_photo
+from .routes_complaints import get_visible, save_photo, visible
 
 router = APIRouter()
-STAFF = ("authority", "admin")
 
 
 def main_complaint(db, complaint_id: int, user: User) -> Complaint:
@@ -27,23 +26,27 @@ class Note(BaseModel):
 
 
 @router.post("/complaints/{complaint_id}/start")
-def start(complaint_id: int, body: Note, user: User = Depends(auth.require("worker")), db=Depends(get_db)):
+def start(complaint_id: int, body: Note, user: User = Depends(auth.require("authority")), db=Depends(get_db)):
     complaint = main_complaint(db, complaint_id, user)
-    if complaint.status != "Assigned":
-        raise HTTPException(409, "Only a newly assigned task can be started.")
+    if complaint.status not in ("Submitted", "Assigned"):
+        raise HTTPException(409, "Only a task that nobody has started can be started.")
+    if complaint.assigned_to != user.id:  # areas can overlap: whoever starts it takes it
+        logic.notify(db, complaint.authority, complaint, f"{user.name} has taken over {complaint.tracking_id}.")
+        complaint.assigned_to, complaint.authority = user.id, user
     logic.set_status(db, complaint, "In Progress", user, body.remarks or "Work started")
     db.commit()
     return views.detail(db, complaint, user)
 
 
 @router.post("/complaints/{complaint_id}/decline")
-def decline(complaint_id: int, body: Note, user: User = Depends(auth.require("worker")), db=Depends(get_db)):
-    """Worker is busy: pass the task to someone else."""
+def decline(complaint_id: int, body: Note, user: User = Depends(auth.require("authority")), db=Depends(get_db)):
+    """Too busy: pass the task to the next nearest authority in charge of that place."""
     complaint = main_complaint(db, complaint_id, user)
-    if complaint.status != "Assigned":
-        raise HTTPException(409, "Only a task you have not started can be passed on.")
-    logic.set_status(db, complaint, "Submitted", user,
-                     f"Passed on: {body.remarks or 'worker busy'}", tell_citizen=False)
+    if complaint.status != "Assigned" or complaint.assigned_to != user.id:
+        raise HTTPException(409, "Only your own task that you have not started can be passed on.")
+    if all(other.id == user.id for other in logic.authorities_near(db, complaint)):
+        raise HTTPException(409, "No other authority is in charge of this place. Ask the admin to move it.")
+    logic.set_status(db, complaint, "Submitted", user, f"Passed on: {body.remarks or 'busy'}", tell_citizen=False)
     logic.auto_assign(db, complaint, exclude={user.id})
     db.commit()
     return {"ok": True}
@@ -51,7 +54,7 @@ def decline(complaint_id: int, body: Note, user: User = Depends(auth.require("wo
 
 @router.post("/complaints/{complaint_id}/resolve")
 def resolve(complaint_id: int, photo: UploadFile = File(...), remarks: str = Form("", max_length=300),
-            user: User = Depends(auth.require("worker")), db=Depends(get_db)):
+            user: User = Depends(auth.require("authority")), db=Depends(get_db)):
     complaint = main_complaint(db, complaint_id, user)
     if complaint.status != "In Progress":
         raise HTTPException(409, "Start the work before marking it resolved.")
@@ -62,25 +65,26 @@ def resolve(complaint_id: int, photo: UploadFile = File(...), remarks: str = For
 
 
 class Assign(BaseModel):
-    worker_id: int | None = None  # empty = pick automatically
+    authority_id: int | None = None  # empty = the nearest one
     remarks: str = Field("", max_length=300)
 
 
 @router.post("/complaints/{complaint_id}/assign")
-def assign(complaint_id: int, body: Assign, user: User = Depends(auth.require(*STAFF)), db=Depends(get_db)):
+def assign(complaint_id: int, body: Assign, user: User = Depends(auth.require("admin")), db=Depends(get_db)):
+    """The admin can give it to any authority, also one further away when nobody covers the place."""
     complaint = main_complaint(db, complaint_id, user)
     if complaint.status in DONE:
         raise HTTPException(409, "This complaint is already finished.")
+    if body.authority_id:
+        authority = db.get(User, body.authority_id)
+        if not authority or authority.role != "authority" or not authority.approved:
+            raise HTTPException(422, "Choose an approved authority.")
+        logic.assign(db, complaint, authority, user, body.remarks)
+    elif not logic.authorities_near(db, complaint):
+        raise HTTPException(409, f"No authority is within {config.AUTHORITY_RADIUS_KM} km. Choose one from the list.")
+    else:
+        logic.auto_assign(db, complaint, by=user)
     complaint.escalated = False
-    if body.worker_id:
-        worker = db.get(User, body.worker_id)
-        if not worker or worker.role != "worker" or not worker.approved \
-                or worker.department_id != complaint.department_id:
-            raise HTTPException(422, "Choose a worker from this department.")
-        logic.assign(db, complaint, worker, user, body.remarks or f"Assigned to {worker.name}")
-    elif not logic.auto_assign(db, complaint, by=user):
-        db.commit()
-        raise HTTPException(409, "No worker in this department is available.")
     db.commit()
     return views.detail(db, complaint, user)
 
@@ -92,10 +96,12 @@ class StatusChange(BaseModel):
 
 @router.post("/complaints/{complaint_id}/status")
 def change_status(complaint_id: int, body: StatusChange,
-                  user: User = Depends(auth.require(*STAFF)), db=Depends(get_db)):
+                  user: User = Depends(auth.require(*auth.STAFF)), db=Depends(get_db)):
     complaint = main_complaint(db, complaint_id, user)
     if body.status == "Rejected" and not body.remarks.strip():
         raise HTTPException(422, "Give a reason for rejecting.")
+    if user.role == "authority" and body.status in ("Resolved", "Closed") and complaint.status != "Resolved":
+        raise HTTPException(409, "Add an after photo to mark this resolved.")
     logic.set_status(db, complaint, body.status, user, body.remarks)
     db.commit()
     return views.detail(db, complaint, user)
@@ -106,7 +112,7 @@ class Review(BaseModel):
 
 
 @router.post("/complaints/{complaint_id}/review")
-def review(complaint_id: int, body: Review, user: User = Depends(auth.require(*STAFF)), db=Depends(get_db)):
+def review(complaint_id: int, body: Review, user: User = Depends(auth.require(*auth.STAFF)), db=Depends(get_db)):
     """A person confirms or corrects the category, then the task is assigned."""
     complaint = main_complaint(db, complaint_id, user)
     category = db.get(Category, body.category_id)
@@ -123,24 +129,24 @@ def review(complaint_id: int, body: Review, user: User = Depends(auth.require(*S
     return {"ok": True}
 
 
-@router.get("/workers")
-def workers(department_id: int | None = None, user: User = Depends(auth.require(*STAFF)), db=Depends(get_db)):
-    if user.role == "authority":
-        department_id = user.department_id
-    query = select(User).where(User.role == "worker", User.approved)
-    if department_id:
-        query = query.where(User.department_id == department_id)
+@router.get("/authorities")
+def authorities(complaint_id: int, user: User = Depends(auth.require("admin")), db=Depends(get_db)):
+    """Who the admin can give this complaint to, nearest first."""
+    complaint = get_visible(db, complaint_id, user)
     load = Counter(db.scalars(select(Complaint.assigned_to).where(
         Complaint.status.not_in(DONE), Complaint.parent_id.is_(None))))
-    return [{**views.user(w), "open_tasks": load.get(w.id, 0)} for w in db.scalars(query.order_by(User.name))]
+    rows = [{"id": u.id, "name": u.name, "km": round(logic.metres_between(u, complaint) / 1000, 1),
+             "open_tasks": load.get(u.id, 0)}
+            for u in db.scalars(select(User).where(User.role == "authority", User.approved))]
+    return sorted(rows, key=lambda r: r["km"])
 
 
 @router.get("/stats")
-def stats(user: User = Depends(auth.require(*STAFF)), db=Depends(get_db)):
+def stats(user: User = Depends(auth.require(*auth.STAFF)), db=Depends(get_db)):
     query = select(Complaint)
     if user.role == "authority":
-        query = query.where(Complaint.department_id == user.department_id)
-    every = db.scalars(query).all()
+        query = query.where(logic.around(user))
+    every = [c for c in db.scalars(query) if visible(c, user)]
     rows = [c for c in every if not c.parent_id]
     open_rows = [c for c in rows if c.status not in DONE]
     finished = [c for c in rows if c.resolved_at]
@@ -167,7 +173,9 @@ def stats(user: User = Depends(auth.require(*STAFF)), db=Depends(get_db)):
 
 @router.get("/users")
 def users(user: User = Depends(auth.require("admin")), db=Depends(get_db)):
-    return [views.user(u) for u in db.scalars(select(User).order_by(User.approved, User.role, User.name))]
+    """Authorities and admins. Normal users have no account to manage."""
+    return [views.user(u) for u in db.scalars(select(User).where(User.role.in_(auth.STAFF))
+                                              .order_by(User.approved, User.role, User.name))]
 
 
 class UserChange(BaseModel):
@@ -177,11 +185,13 @@ class UserChange(BaseModel):
 @router.post("/users/{user_id}")
 def change_user(user_id: int, body: UserChange, admin: User = Depends(auth.require("admin")), db=Depends(get_db)):
     target = db.get(User, user_id)
-    if not target:
+    if not target or target.role not in auth.STAFF:
         raise HTTPException(404, "User not found.")
     if target.id == admin.id:
         raise HTTPException(409, "You cannot disable your own account.")
     target.approved = body.approved
+    if body.approved and target.role == "authority":
+        logic.take_waiting(db, target, admin)
     if not body.approved:  # hand their unfinished work to someone else
         for complaint in db.scalars(select(Complaint).where(
                 Complaint.assigned_to == target.id, Complaint.status.not_in(DONE))).all():

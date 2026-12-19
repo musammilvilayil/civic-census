@@ -35,6 +35,9 @@ SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER)
 
 MAX_UPLOAD = 8 * 1024 * 1024
 
+# An authority is in charge of every incident this close to their location.
+AUTHORITY_RADIUS_KM = 10
+
 # Hours allowed before a complaint is escalated.
 SLA_HOURS = {"High": 24, "Medium": 72, "Low": 168}
 DUPLICATE_RADIUS_M = 50

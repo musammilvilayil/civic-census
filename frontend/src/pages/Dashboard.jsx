@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useSession } from '../App.jsx'
@@ -26,6 +26,7 @@ export default function Dashboard() {
   const [stats, setStats] = useState(null)
   const query = `?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v))}`
   const { items, error } = useComplaints(query)
+  const area = useMemo(() => (user.role === 'authority' ? [{ ...user, km: meta.radius_km }] : NONE), [user, meta.radius_km])
 
   useEffect(() => {
     api('/stats').then(setStats).catch(() => {})
@@ -38,8 +39,8 @@ export default function Dashboard() {
     <div className="wide">
       <div className="page-head">
         <div>
-          <h1>{user.role === 'admin' ? 'All departments' : user.department}</h1>
-          <p className="muted">Most urgent first. AI: {meta.ai === 'off' ? 'off, review by hand' : `${meta.ai} model`}.</p>
+          <h1>{user.role === 'admin' ? 'All areas' : 'Your area'}</h1>
+          <p className="muted">{user.role === 'authority' && `Everything within ${meta.radius_km} km of your location. `}Most urgent first. AI: {meta.ai === 'off' ? 'off, review by hand' : `${meta.ai} model`}.</p>
         </div>
       </div>
 
@@ -72,7 +73,7 @@ export default function Dashboard() {
           <ComplaintList items={items} empty={<p>No complaints match these filters.</p>} />
         </div>
         <div className="board-map">
-          <Map fit centre={[meta.zones[0].latitude, meta.zones[0].longitude]} pins={items || NONE} height="100%" onOpen={(c) => navigate(`/complaint/${c.id}`)} />
+          <Map fit centre={[meta.zones[0].latitude, meta.zones[0].longitude]} pins={items || NONE} areas={area} height="100%" onOpen={(c) => navigate(`/complaint/${c.id}`)} />
           <p className="legend"><span className="l-high">High</span><span className="l-medium">Medium</span><span className="l-low">Low</span></p>
         </div>
       </div>

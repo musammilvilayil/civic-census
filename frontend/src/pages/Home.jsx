@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useSession } from '../App.jsx'
+import { isStaff, useSession } from '../App.jsx'
 import CityScene from '../CityScene.jsx'
 import { Arrow, CategoryIcon, Logo } from '../components.jsx'
 
 const FLOW = [
   ['Snap it', 'Pick the issue, add a photo, drop the pin. It takes under a minute.'],
   ['AI reads it', 'YOLO checks the photo, scores how severe and urgent it is, and merges repeat reports.'],
-  ['A team is sent', 'The right department’s free worker gets the task. Miss the deadline and it escalates.'],
+  ['It reaches your area', 'The nearest authority within 10 km gets the task. Miss the deadline and it escalates.'],
   ['You see it fixed', 'Follow every step, see the after photo, and rate the work.'],
 ]
 
@@ -15,14 +15,14 @@ export default function Home() {
   const { meta, user } = useSession()
   const [id, setId] = useState('')
   const navigate = useNavigate()
-  const canReport = !user || user.role === 'citizen'
+  const canReport = !isStaff(user)
 
   return (
     <>
       <section className="hero">
         <div className="hero-copy">
           <h1>See it broken.<br /><span>Get it fixed.</span></h1>
-          <p>Potholes, garbage, open manholes, water leaks. Report it with a photo and watch it move from your phone to a repair crew.</p>
+          <p>Potholes, garbage, open manholes, water leaks. Report it with a photo and it goes to the authority in charge of your area. No account needed.</p>
           {canReport && <Link to="/report" className="button accent large">Report an issue <Arrow /></Link>}
           <form className="track-box" onSubmit={(e) => { e.preventDefault(); navigate(`/track?id=${encodeURIComponent(id.trim())}`) }}>
             <label htmlFor="track-id">Already reported? Track it</label>
@@ -68,8 +68,8 @@ export default function Home() {
         <nav aria-label="Footer">
           {canReport && <Link to="/report">Report an issue</Link>}
           <Link to="/track">Track a request</Link>
-          {!user && <Link to="/login">Sign in</Link>}
-          {!user && <Link to="/register">Join as staff</Link>}
+          {canReport && <Link to="/login">Staff sign in</Link>}
+          {canReport && <Link to="/register">Join as an authority</Link>}
         </nav>
       </footer>
     </>

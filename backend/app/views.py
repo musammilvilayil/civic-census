@@ -11,9 +11,7 @@ def iso(value):
 def user(u: User) -> dict:
     return {
         "id": u.id, "name": u.name, "email": u.email, "role": u.role, "approved": u.approved,
-        "available": u.available,
-        "department": u.department.name if u.department else None, "department_id": u.department_id,
-        "zone": u.zone.name if u.zone else None, "zone_id": u.zone_id,
+        "latitude": u.latitude, "longitude": u.longitude,
     }
 
 
@@ -26,7 +24,7 @@ def complaint(c: Complaint) -> dict:
         "status": c.status, "priority": c.priority, "priority_score": c.priority_score,
         "severity": c.severity, "department": c.department.name,
         "zone": c.zone.name if c.zone else None,
-        "worker": c.worker.name if c.worker else None, "assigned_to": c.assigned_to,
+        "authority": c.authority.name if c.authority else None, "assigned_to": c.assigned_to,
         "escalated": c.escalated, "report_count": c.report_count,
         "review_reason": c.review_reason,
         "image": f"/api/complaints/{c.id}/image" if c.image else None,
@@ -42,7 +40,7 @@ def detail(db, c: Complaint, viewer: User) -> dict:
     rating = db.scalar(select(Feedback).where(Feedback.complaint_id == c.id))
     data = complaint(c)
     if c.parent:  # a duplicate follows the original's progress
-        for key in ("status", "priority", "priority_score", "worker", "assigned_to", "escalated",
+        for key in ("status", "priority", "priority_score", "authority", "assigned_to", "escalated",
                     "report_count", "due_at", "resolved_at"):
             data[key] = complaint(main)[key]
         data["duplicate_of"] = main.tracking_id
@@ -58,6 +56,4 @@ def detail(db, c: Complaint, viewer: User) -> dict:
         "feedback": {"rating": rating.rating, "comment": rating.comment} if rating else None,
         "mine": c.user_id == viewer.id,
     })
-    if viewer.role in ("authority", "admin"):
-        data["reporter"] = {"name": c.reporter.name, "email": c.reporter.email}
     return data

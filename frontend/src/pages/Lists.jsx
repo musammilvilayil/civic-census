@@ -20,43 +20,30 @@ export function useComplaints(query = '') {
 }
 
 export function MyReports() {
-  const { items, error } = useComplaints()
+  const { user } = useSession()
   return (
     <div className="medium">
-      <div className="page-head">
-        <div>
-          <h1>My reports</h1>
-          {items?.length > 0 && <p className="muted">{items.filter((c) => !['Resolved', 'Closed', 'Rejected'].includes(c.status)).length} still open, {items.length} in all.</p>}
-        </div>
-      </div>
-      <Error message={error} />
-      <ComplaintList items={items} empty={<><p>You have not reported anything yet. Spotted something broken?</p><Link to="/report" className="button accent">Report an issue</Link></>} />
+      <h1>My reports</h1>
+      {user ? <Mine /> : <Nothing />}
     </div>
   )
 }
 
-export function Tasks() {
-  const { user, setUser } = useSession()
+const Nothing = () => (
+  <div className="empty">
+    <p>You have not reported anything from this browser yet. No account is needed.</p>
+    <Link to="/report" className="button accent">Report an issue</Link>
+  </div>
+)
+
+function Mine() {
   const { items, error } = useComplaints()
-  const open = items?.filter((c) => !['Resolved', 'Closed', 'Rejected'].includes(c.status))
-  const done = items?.filter((c) => ['Resolved', 'Closed'].includes(c.status))
-
-  const setAvailable = async (available) => {
-    setUser((await api('/auth/availability', { method: 'POST', body: { available } })).user)
-  }
-
+  if (items?.length === 0) return <Nothing />
   return (
-    <div className="medium">
-      <div className="page-head">
-        <h1>My tasks</h1>
-        <label className="switch">
-          <input type="checkbox" role="switch" checked={user.available} onChange={(e) => setAvailable(e.target.checked)} />
-          <span>{user.available ? 'Taking new tasks' : 'Busy: no new tasks'}</span>
-        </label>
-      </div>
+    <>
+      {items && <p className="muted">{items.filter((c) => !['Resolved', 'Closed', 'Rejected'].includes(c.status)).length} still open, {items.length} in all. This browser remembers them; on another device, use the tracking ID.</p>}
       <Error message={error} />
-      <ComplaintList items={open} empty={<p>No open tasks. New ones appear here by themselves.</p>} />
-      {done?.length > 0 && (<><h2>Finished</h2><ComplaintList items={done} /></>)}
-    </div>
+      <ComplaintList items={items} />
+    </>
   )
 }

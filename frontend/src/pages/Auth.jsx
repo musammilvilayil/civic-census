@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, home } from '../api.js'
 import { useSession } from '../App.jsx'
 import CityScene from '../CityScene.jsx'
-import { Error } from '../components.jsx'
+import { Error, LocationPicker } from '../components.jsx'
 
 function useEnter() {
   const { setUser } = useSession()
@@ -11,12 +11,11 @@ function useEnter() {
   const { state } = useLocation()
   return (user) => {
     setUser(user)
-    navigate(state?.from && user.role === 'citizen' ? state.from : home[user.role])
+    navigate(state?.from || home[user.role])
   }
 }
 
-const DEMOS = [['citizen', 'Citizen', 'Report and track'], ['worker', 'Field worker', 'Do the repair'],
-  ['authority', 'Authority', 'Manage a department'], ['admin', 'Admin', 'See everything']]
+const DEMOS = [['authority', 'Authority', 'Handle a 10 km area'], ['admin', 'Admin', 'See everything']]
 
 export function Login() {
   const { meta } = useSession()
@@ -36,18 +35,19 @@ export function Login() {
   return (
     <div className="split">
       <aside className="split-art">
-        <h2>One town, four jobs.</h2>
-        <p>Citizens report it, officers steer it, crews fix it, and everyone sees where it stands.</p>
+        <h2>Look after your area.</h2>
+        <p>An authority handles every report within {meta.radius_km} km of their location. The admin sees the whole town.</p>
         <CityScene story={false} />
       </aside>
       <div className="split-main">
-        <h1>Sign in</h1>
+        <h1>Staff sign in</h1>
+        <p className="muted">For authorities and the admin. <Link to="/report">Reporting an issue</Link> needs no account.</p>
         <form className="form" onSubmit={(e) => { e.preventDefault(); send('/auth/login', form) }}>
           <label>Email<input type="email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
           <label>Password<input type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
           <Error message={error} />
           <button className="button">Sign in</button>
-          <p className="muted">No account? <Link to="/register">Create one</Link></p>
+          <p className="muted">In charge of an area? <Link to="/register">Ask to join as an authority</Link></p>
         </form>
         {meta.demo && (
           <section className="demo">
@@ -66,67 +66,47 @@ export function Login() {
 
 export function Register() {
   const { meta } = useSession()
-  const enter = useEnter()
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'citizen', department_id: '', zone_id: '' })
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [point, setPoint] = useState(null)
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
+  const [sent, setSent] = useState(false)
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
-  const staff = form.role !== 'citizen'
 
   const submit = async (e) => {
     e.preventDefault()
     setError('')
+    if (!point) return setError('Set your location first. It decides which area you are in charge of.')
     try {
-      const body = { ...form, department_id: Number(form.department_id) || null, zone_id: Number(form.zone_id) || null }
-      const data = await api('/auth/register', { method: 'POST', body })
-      if (data.pending) setPending(true)
-      else enter(data.user)
+      await api('/auth/register', { method: 'POST', body: { ...form, latitude: point[0], longitude: point[1] } })
+      setSent(true)
     } catch (err) {
       setError(err.message)
     }
   }
 
-  if (pending) {
+  if (sent) {
     return (
       <div className="narrow">
         <h1>Request sent</h1>
-        <p className="card pad">An admin has to approve staff accounts. You can sign in once that is done.</p>
+        <p className="card pad">The admin will check your request and location. You can sign in once it is approved.</p>
       </div>
     )
   }
 
   return (
     <div className="narrow">
-      <h1>Create an account</h1>
+      <h1>Join as an authority</h1>
+      <p className="muted">The admin approves each request. After that, you are in charge of every report within {meta.radius_km} km of your location.</p>
       <form className="card pad form" onSubmit={submit}>
-        <label>I am a
-          <select value={form.role} onChange={set('role')}>
-            <option value="citizen">Citizen</option>
-            <option value="worker">Field worker (needs approval)</option>
-            <option value="authority">Authority officer (needs approval)</option>
-          </select>
-        </label>
-        <label>Full name<input required minLength={2} autoComplete="name" value={form.name} onChange={set('name')} /></label>
+        <label>Name<input required minLength={2} maxLength={80} autoComplete="organization" value={form.name} onChange={set('name')} placeholder="Paripally Panchayat" /></label>
         <label>Email<input type="email" required autoComplete="email" value={form.email} onChange={set('email')} /></label>
         <label>Password (8 characters or more)<input type="password" required minLength={8} autoComplete="new-password" value={form.password} onChange={set('password')} /></label>
-        {staff && (
-          <>
-            <label>Department
-              <select required value={form.department_id} onChange={set('department_id')}>
-                <option value="">Choose…</option>
-                {meta.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </label>
-            <label>Zone
-              <select value={form.zone_id} onChange={set('zone_id')}>
-                <option value="">Any</option>
-                {meta.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
-              </select>
-            </label>
-          </>
-        )}
+        <fieldset>
+          <legend>Your location</legend>
+          <LocationPicker centre={[meta.zones[0].latitude, meta.zones[0].longitude]} value={point} onChange={(p) => { setPoint(p); setError('') }} radius={meta.radius_km} />
+        </fieldset>
         <Error message={error} />
-        <button className="button">Create account</button>
+        <button className="button">Send request</button>
       </form>
     </div>
   )

@@ -121,7 +121,7 @@ if (Test-SiteBuilt) {
 
 if ($CheckOnly) { Write-Host ''; Write-Host 'Check finished. Nothing was changed.'; exit 0 }
 
-Write-Step '5/5  AI models (first time: about 290 MB)'
+Write-Step '5/5  AI models (first time: about 630 MB)'
 Push-Location (Join-Path $root 'backend')
 $mode = & $venvPython -c "from app import ai; print(ai.load())" | Select-Object -Last 1
 if ($mode -eq 'off' -or -not $mode) {

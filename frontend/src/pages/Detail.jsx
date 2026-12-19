@@ -1,101 +1,120 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { api, home, when, words } from '../api.js'
 import { useSession } from '../App.jsx'
 import { Arrow, Error, Map, Photo, Priority, Progress, Skeleton, Star, Status } from '../components.jsx'
 
 const FINISHED = ['Resolved', 'Closed', 'Rejected']
-const BACK = { citizen: 'My reports', worker: 'My tasks', authority: 'Dashboard', admin: 'Dashboard' }
+const BACK = { citizen: 'My reports', authority: 'Dashboard', admin: 'Dashboard' }
 const SAID = {
-  start: 'Work started. The citizen has been told.',
-  resolve: 'Marked resolved. The citizen can now rate it.',
-  assign: 'Worker assigned and notified.',
-  review: 'Category confirmed and sent to a worker.',
+  start: 'Work started. The person who reported it has been told.',
+  decline: 'Passed to the next nearest authority.',
+  resolve: 'Marked resolved. The person who reported it can now rate it.',
+  assign: 'Authority assigned and notified.',
+  review: 'Category confirmed and sent to the nearest authority.',
   status: 'Status updated.',
   feedback: 'Thank you for the rating.',
   expire: 'Deadline passed: escalated.',
 }
 
-function WorkerActions({ c, run }) {
-  const navigate = useNavigate()
-  const [proof, setProof] = useState(null)
+/** A person settles what the AI and the reporter did not agree on. */
+function Review({ c, run }) {
+  const { meta } = useSession()
+  const [categoryId, setCategoryId] = useState(c.category_id)
+  return (
+    <div className="review">
+      <p>{c.review_reason}</p>
+      <label>Correct category
+        <select value={categoryId} onChange={(e) => setCategoryId(Number(e.target.value))}>
+          {meta.categories.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
+      <button className="button accent" onClick={() => run(`/complaints/${c.id}/review`, { category_id: categoryId })}>Confirm and assign</button>
+    </div>
+  )
+}
+
+function StatusButtons({ c, run, options }) {
   const [remarks, setRemarks] = useState('')
-  if (FINISHED.includes(c.status)) return null
+  return (
+    <>
+      <label>Remarks<input maxLength={300} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Shown in the history; required to reject" /></label>
+      <div className="button-row">
+        {options.filter(([s]) => s !== c.status).map(([s, label]) => (
+          <button key={s} className="button ghost small" onClick={() => run(`/complaints/${c.id}/status`, { status: s, remarks })}>{label}</button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function AuthorityActions({ c, run }) {
+  const { user } = useSession()
+  const [proof, setProof] = useState(null)
+  const [work, setWork] = useState('')
+  if (c.duplicate_of) return null
+  const mine = c.assigned_to === user.id
+  const waiting = ['Submitted', 'Assigned'].includes(c.status)
 
   const resolve = () => {
     const body = new FormData()
     body.append('photo', proof)
-    body.append('remarks', remarks)
+    body.append('remarks', work)
     run(`/complaints/${c.id}/resolve`, body)
   }
 
+  const options = FINISHED.includes(c.status)
+    ? [['In Progress', 'Reopen'], ...(c.status === 'Resolved' ? [['Closed', 'Mark closed']] : [])]
+    : [['Rejected', 'Reject']]
+
   return (
-    <section className="card pad actions">
-      <h2>Your task</h2>
-      <a className="button ghost" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}`}>Navigate there</a>
-      {c.status === 'Assigned' && (
+    <section className="card pad actions form">
+      <h2>{mine ? 'Your task' : 'In your area'}</h2>
+      {!mine && c.authority && !FINISHED.includes(c.status) && <p className="muted">{c.authority} has this one. You can still take it over.</p>}
+      {!FINISHED.includes(c.status) && <a className="button ghost" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}`}>Navigate there</a>}
+      {c.status === 'Under Review' && <Review c={c} run={run} />}
+      {waiting && <button className="button" onClick={() => run(`/complaints/${c.id}/start`, {})}>Start work</button>}
+      {mine && c.status === 'Assigned' && <button className="button ghost" onClick={() => run(`/complaints/${c.id}/decline`, {})}>I am busy, pass it on</button>}
+      {c.status === 'In Progress' && (
         <>
-          <button className="button" onClick={() => run(`/complaints/${c.id}/start`, {})}>Start work</button>
-          <button className="button ghost" onClick={async () => { if (await run(`/complaints/${c.id}/decline`, { remarks: 'Busy' }, true)) navigate('/tasks') }}>I am busy, pass it on</button>
+          <label>After photo (proof)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setProof(e.target.files[0] || null)} /></label>
+          <label>What did you do?<input maxLength={300} value={work} onChange={(e) => setWork(e.target.value)} /></label>
+          <button className="button accent" disabled={!proof} onClick={resolve}>Mark resolved</button>
         </>
       )}
-      {c.status === 'In Progress' && (
-        <div className="form">
-          <label>After photo (proof)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setProof(e.target.files[0] || null)} /></label>
-          <label>What did you do?<input maxLength={300} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></label>
-          <button className="button accent" disabled={!proof} onClick={resolve}>Mark resolved</button>
-        </div>
-      )}
+      <StatusButtons c={c} run={run} options={options} />
     </section>
   )
 }
 
-function OfficerActions({ c, run }) {
-  const { user, meta } = useSession()
-  const [workers, setWorkers] = useState([])
-  const [workerId, setWorkerId] = useState('')
-  const [categoryId, setCategoryId] = useState(c.category_id)
-  const [remarks, setRemarks] = useState('')
-  const departmentId = meta.departments.find((d) => d.name === c.department)?.id
+function AdminActions({ c, run }) {
+  const { meta } = useSession()
+  const [people, setPeople] = useState([])
+  const [authorityId, setAuthorityId] = useState('')
 
   useEffect(() => {
-    api(`/workers?department_id=${departmentId}`).then(setWorkers).catch(() => {})
-  }, [departmentId, c.assigned_to])
+    api(`/authorities?complaint_id=${c.id}`).then(setPeople).catch(() => {})
+  }, [c.id, c.assigned_to])
 
   if (c.duplicate_of) return null
 
   return (
     <section className="card pad actions form">
       <h2>Manage</h2>
-      {c.status === 'Under Review' && (
-        <div className="review">
-          <p>{c.review_reason}</p>
-          <label>Correct category
-            <select value={categoryId} onChange={(e) => setCategoryId(Number(e.target.value))}>
-              {meta.categories.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          </label>
-          <button className="button accent" onClick={() => run(`/complaints/${c.id}/review`, { category_id: categoryId }, true)}>Confirm and assign</button>
-        </div>
-      )}
+      {c.status === 'Under Review' && <Review c={c} run={run} />}
       {!FINISHED.includes(c.status) && (
         <>
-          <label>Worker
-            <select value={workerId} onChange={(e) => setWorkerId(e.target.value)}>
-              <option value="">Pick automatically</option>
-              {workers.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.zone || 'any zone'} · {w.open_tasks} open{w.available ? '' : ' · busy'}</option>)}
+          <label>Authority
+            <select value={authorityId} onChange={(e) => setAuthorityId(e.target.value)}>
+              <option value="">The nearest one</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.km} km away · {p.open_tasks} open</option>)}
             </select>
           </label>
-          <button className="button" onClick={() => run(`/complaints/${c.id}/assign`, { worker_id: Number(workerId) || null })}>{c.assigned_to ? 'Reassign' : 'Assign'}</button>
+          <button className="button" onClick={() => run(`/complaints/${c.id}/assign`, { authority_id: Number(authorityId) || null })}>{c.assigned_to ? 'Reassign' : 'Assign'}</button>
         </>
       )}
-      <label>Remarks<input maxLength={300} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Shown in the history; required to reject" /></label>
-      <div className="button-row">
-        {['In Progress', 'Resolved', 'Closed', 'Rejected'].filter((s) => s !== c.status).map((s) => (
-          <button key={s} className="button ghost small" onClick={() => run(`/complaints/${c.id}/status`, { status: s, remarks })}>{s === 'Rejected' ? 'Reject' : `Mark ${s.toLowerCase()}`}</button>
-        ))}
-      </div>
-      {user.role === 'admin' && meta.demo && !FINISHED.includes(c.status) && (
+      <StatusButtons c={c} run={run} options={[['In Progress', 'Mark in progress'], ['Resolved', 'Mark resolved'], ['Closed', 'Mark closed'], ['Rejected', 'Reject']]} />
+      {meta.demo && !FINISHED.includes(c.status) && (
         <button className="button ghost small" onClick={() => run(`/complaints/${c.id}/expire`, {})}>Demo: miss the deadline now</button>
       )}
     </section>
@@ -148,14 +167,14 @@ export default function Detail() {
     return () => clearInterval(timer)
   }, [load])
 
-  const run = async (path, body, quiet) => {
+  const run = async (path, body) => {
     if (busy) return false
     setError('')
     setToast('')
     setBusy(true)
     try {
       await api(path, { method: 'POST', body })
-      if (!(quiet && user.role === 'worker')) await load()
+      await load()
       setToast(SAID[path.split('/').at(-1)] || '')
       return true
     } catch (e) {
@@ -173,7 +192,7 @@ export default function Detail() {
     <div className={`detail ${busy ? 'busy' : ''}`} aria-busy={busy}>
       <div className="detail-head">
         <Link to={home[user.role]} className="back"><Arrow back /> {BACK[user.role]}</Link>
-        {state?.created && <p className="success" role="status">Sent. Keep your tracking ID: <b>{c.tracking_id}</b></p>}
+        {state?.created && <p className="success" role="status">Sent. Your tracking ID is <b>{c.tracking_id}</b>. Keep it to follow this from any phone or computer.</p>}
         <h1>{c.category}</h1>
         <p className="muted">{c.tracking_id} · {when(c.created_at)} · {c.department}</p>
         <div className="row-tags">
@@ -193,17 +212,16 @@ export default function Detail() {
           <dt>Description</dt><dd>{c.description || 'None'}</dd>
           <dt>Location</dt><dd>{c.address || `${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)}`}</dd>
           <dt>Zone</dt><dd>{c.zone}</dd>
-          <dt>Worker</dt><dd>{c.worker || 'Not assigned yet'}</dd>
+          <dt>In charge</dt><dd>{c.authority || 'Waiting for an authority'}</dd>
           <dt>Fix by</dt><dd>{FINISHED.includes(c.status) ? 'Finished' : when(c.due_at) || 'Set on assignment'}</dd>
-          {c.reporter && <><dt>Reported by</dt><dd>{c.reporter.name} ({c.reporter.email})</dd></>}
         </dl>
         <Map centre={[c.latitude, c.longitude]} value={[c.latitude, c.longitude]} height={260} />
       </div>
 
       <aside className="detail-side">
         <Error message={error} />
-        {user.role === 'worker' && <WorkerActions c={c} run={run} />}
-        {(user.role === 'authority' || user.role === 'admin') && <OfficerActions key={c.id} c={c} run={run} />}
+        {user.role === 'authority' && <AuthorityActions key={c.id} c={c} run={run} />}
+        {user.role === 'admin' && <AdminActions key={c.id} c={c} run={run} />}
         {user.role === 'citizen' && c.mine && <Rating c={c} run={run} />}
 
         <section className="card pad">
@@ -215,7 +233,7 @@ export default function Detail() {
             </div>
           ))}
           {f.near?.length > 0 && <p className="muted">Nearby: {f.near.join(', ')}</p>}
-          <p className="muted">{c.image ? `AI saw: ${c.detected_issue ? `${words(c.detected_issue)} (${Math.round(c.confidence * 100)}%)` : 'nothing it recognises'}.` : 'No photo for the AI to check.'} An officer has the final say.</p>
+          <p className="muted">{c.image ? `AI saw: ${c.detected_issue ? `${words(c.detected_issue)} (${Math.round(c.confidence * 100)}%)` : 'nothing it recognises'}.` : 'No photo for the AI to check.'} The authority has the final say.</p>
         </section>
 
         <section className="card pad">

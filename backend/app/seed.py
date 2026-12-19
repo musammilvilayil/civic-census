@@ -24,8 +24,6 @@ CATEGORIES = [
 ]
 SITES = [("Paripally Medical College", "hospital", 8.8199, 76.7567),
          ("UKF College", "school", 8.8112, 76.7745)]
-SLUGS = {"Road Maintenance": "roads", "Sanitation": "sanitation", "Water Authority": "water",
-         "Electrical": "electrical", "Public Works": "works"}
 
 
 def run(db) -> None:
@@ -41,7 +39,7 @@ def run(db) -> None:
     db.add_all(categories)
     db.flush()
     if config.DEMO_MODE:
-        _demo(db, departments, zones, categories)
+        _demo(db, zones, categories)
     db.commit()
 
 
@@ -50,25 +48,20 @@ def create_admin(db, name: str, email: str, password: str) -> None:
     db.commit()
 
 
-def _demo(db, departments, zones, categories) -> None:
+def _demo(db, zones, categories) -> None:
     # Demo accounts are reached with the one-click buttons, so the password is random.
     unused = auth.hash_password(secrets.token_urlsafe(24))
 
-    def user(name, email, role, department=None, zone=None):
+    def user(name, email, role, zone=None):
         u = User(name=name, email=email, role=role, password_hash=unused,
-                 department_id=department.id if department else None, zone_id=zone.id if zone else None)
+                 latitude=zone.latitude if zone else None, longitude=zone.longitude if zone else None)
         db.add(u)
         return u
 
-    citizen = user("Anu Citizen", "citizen@demo.test", "citizen")
+    citizen = user("Normal user", "citizen@demo.test", "citizen")
     user("Platform Admin", "admin@demo.test", "admin")
-    first = ["Arun", "Divya", "Faisal", "Meera", "Rahul"]
-    second = ["Biju", "Sneha", "Vishnu", "Lekha", "Jomon"]
-    for index, (name, department) in enumerate(departments.items()):
-        slug = SLUGS[name]
-        user(f"{name} Officer", f"authority.{slug}@demo.test", "authority", department)
-        user(first[index], f"worker.{slug}@demo.test", "worker", department, zones[0])
-        user(second[index], f"worker2.{slug}@demo.test", "worker", department, zones[1 + index % 2])
+    for zone in zones:
+        user(f"{zone.name} Authority", f"authority.{zone.name.split()[0].lower()}@demo.test", "authority", zone)
     db.flush()
 
     rng = random.Random(7)
@@ -93,17 +86,17 @@ def _demo(db, departments, zones, categories) -> None:
         logic.score(db, complaint, category)
         db.add(ComplaintUpdate(complaint_id=complaint.id, updated_by=citizen.id, status="Submitted",
                                remarks="Complaint received", updated_at=complaint.created_at))
-        worker = logic.pick_worker(db, complaint)
-        stage = ("Assigned", "In Progress", "Resolved")[number % 3]
-        complaint.assigned_to, complaint.status = worker.id, stage
+        authority = logic.authorities_near(db, complaint)[0]
+        stage = ("Assigned", "In Progress", "Resolved")[number // 3 % 3]
+        complaint.assigned_to, complaint.status = authority.id, stage
         complaint.due_at = now() + timedelta(hours=rng.randint(8, config.SLA_HOURS[complaint.priority] + 8))
         db.add(ComplaintUpdate(complaint_id=complaint.id, status="Assigned",
-                               remarks=f"Auto-assigned to {worker.name}",
+                               remarks=f"Sent to {authority.name}, the nearest authority",
                                updated_at=complaint.created_at + timedelta(minutes=2)))
         if stage != "Assigned":
-            db.add(ComplaintUpdate(complaint_id=complaint.id, updated_by=worker.id, status="In Progress",
+            db.add(ComplaintUpdate(complaint_id=complaint.id, updated_by=authority.id, status="In Progress",
                                    remarks="Work started", updated_at=complaint.created_at + age / 3))
         if stage == "Resolved":
             complaint.resolved_at = complaint.created_at + age / 1.5
-            db.add(ComplaintUpdate(complaint_id=complaint.id, updated_by=worker.id, status="Resolved",
+            db.add(ComplaintUpdate(complaint_id=complaint.id, updated_by=authority.id, status="Resolved",
                                    remarks="Work completed", updated_at=complaint.resolved_at))

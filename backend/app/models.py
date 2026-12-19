@@ -11,7 +11,7 @@ def now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-ROLES = ("citizen", "worker", "authority", "admin")
+ROLES = ("citizen", "authority", "admin")  # a citizen is a normal user, who never signs in
 STATUSES = ("Submitted", "Under Review", "Assigned", "In Progress", "Resolved", "Closed", "Rejected")
 DONE = ("Resolved", "Closed", "Rejected")
 
@@ -57,13 +57,11 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(120), unique=True)
     password_hash: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(12), default="citizen")
-    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
-    zone_id: Mapped[int | None] = mapped_column(ForeignKey("zones.id"))
+    # centre of the area an authority is in charge of; empty for everyone else
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
     approved: Mapped[bool] = mapped_column(Boolean, default=True)
-    available: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    department: Mapped[Department | None] = relationship(lazy="joined")
-    zone: Mapped[Zone | None] = relationship(lazy="joined")
 
 
 class Complaint(Base):
@@ -106,8 +104,7 @@ class Complaint(Base):
     category: Mapped[Category] = relationship(lazy="joined")
     department: Mapped[Department] = relationship(lazy="joined")
     zone: Mapped[Zone | None] = relationship(lazy="joined")
-    worker: Mapped[User | None] = relationship(foreign_keys=[assigned_to], lazy="joined")
-    reporter: Mapped[User] = relationship(foreign_keys=[user_id], lazy="joined")
+    authority: Mapped[User | None] = relationship(foreign_keys=[assigned_to], lazy="joined")
     parent: Mapped["Complaint | None"] = relationship(remote_side=[id])
 
 

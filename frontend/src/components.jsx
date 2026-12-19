@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import L from 'leaflet'
 import { when, words } from './api.js'
@@ -85,7 +85,7 @@ export function ComplaintList({ items, empty }) {
             <span className="row-main">
               <b>{c.category}</b>
               <span className="muted">{c.address || `${c.latitude.toFixed(4)}, ${c.longitude.toFixed(4)}`}</span>
-              <small className="muted">{c.tracking_id} · {when(c.created_at)}{c.worker ? ` · ${c.worker}` : ''}</small>
+              <small className="muted">{c.tracking_id} · {when(c.created_at)}{c.authority ? ` · ${c.authority}` : ''}</small>
             </span>
             <span className="row-tags">
               {c.escalated && <span className="chip p-high">Escalated</span>}
@@ -102,9 +102,11 @@ export function ComplaintList({ items, empty }) {
 }
 
 const COLOURS = { High: '#d63b2f', Medium: '#e08a00', Low: '#18805a' }
+const NONE = []
 
-/** Leaflet map. `pins` are complaints; `value`/`onPick` turn it into a location picker. */
-export function Map({ centre, pins = [], value, onPick, height = 320, onOpen, fit }) {
+/** Leaflet map. `pins` are complaints, `areas` the circles authorities are in charge of;
+ *  `value`/`onPick` turn it into a location picker, with a circle of `radius` km if given. */
+export function Map({ centre, pins = NONE, areas = NONE, value, radius, onPick, height = 320, onOpen, fit }) {
   const box = useRef(null)
   const map = useRef(null)
   const layer = useRef(null)
@@ -129,6 +131,18 @@ export function Map({ centre, pins = [], value, onPick, height = 320, onOpen, fi
 
   useEffect(() => {
     layer.current.clearLayers()
+    const circle = (point, km, colour) => L.circle(point, {
+      radius: km * 1000, color: colour, weight: 2, fillColor: colour, fillOpacity: 0.08, interactive: false,
+    }).addTo(layer.current)
+    const circles = areas.map((a) => {
+      const point = [a.latitude, a.longitude]
+      const colour = a.waiting ? COLOURS.Medium : '#0b3b3c'
+      const name = document.createElement('span')
+      name.textContent = a.name
+      L.circleMarker(point, { radius: 5, color: '#fff', weight: 2, fillColor: colour, fillOpacity: 1 })
+        .addTo(layer.current).bindTooltip(name)
+      return circle(point, a.km, colour)
+    })
     pins.forEach((p) => {
       const marker = L.circleMarker([p.latitude, p.longitude], {
         radius: 8, color: '#fff', weight: 2, fillColor: COLOURS[p.priority], fillOpacity: 1,
@@ -140,23 +154,57 @@ export function Map({ centre, pins = [], value, onPick, height = 320, onOpen, fi
     })
     if (value) {
       L.circleMarker(value, { radius: 11, color: '#fff', weight: 3, fillColor: '#0b3b3c', fillOpacity: 1 }).addTo(layer.current)
-      map.current.setView(value, Math.max(map.current.getZoom(), 15))
+      if (radius) map.current.fitBounds(circle(value, radius, '#0b3b3c').getBounds())
+      else map.current.setView(value, Math.max(map.current.getZoom(), 15))
     }
     // Frame the pins, but only when the set changes, so polling does not undo the user's zoom.
-    const ids = pins.map((p) => p.id).join()
-    if (fit && pins.length && ids !== fitted.current) {
+    const ids = [...pins, ...areas].map((p) => p.id).join()
+    if (fit && ids && ids !== fitted.current) {
       fitted.current = ids
-      map.current.fitBounds(pins.map((p) => [p.latitude, p.longitude]), { padding: [30, 30], maxZoom: 15 })
+      const all = L.latLngBounds(pins.map((p) => [p.latitude, p.longitude]))
+      circles.forEach((c) => all.extend(c.getBounds()))
+      map.current.fitBounds(all, { padding: [30, 30], maxZoom: 15 })
     }
-  }, [pins, value, fit])
+  }, [pins, areas, value, radius, fit])
 
   return <div ref={box} className="map" style={{ height }} role="application" aria-label="Map" />
+}
+
+/** Pick a place: the browser's location, a tap on the map, or typed coordinates. */
+export function LocationPicker({ centre, value, onChange, radius }) {
+  const [locating, setLocating] = useState(false)
+  const [error, setError] = useState('')
+  const pick = (point) => { setError(''); onChange(point) }
+
+  const locate = () => {
+    setError('')
+    if (!navigator.geolocation) return setError('This browser cannot share location. Tap the map instead.')
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (p) => { pick([p.coords.latitude, p.coords.longitude]); setLocating(false) },
+      () => { setError('Could not get your location. Tap the map instead.'); setLocating(false) },
+      { enableHighAccuracy: true, timeout: 12000 },
+    )
+  }
+
+  return (
+    <div>
+      <button type="button" className="button ghost" onClick={locate} disabled={locating}>{locating ? 'Finding you…' : 'Use my location'}</button>
+      <Map centre={centre} value={value} radius={radius} onPick={pick} height={340} />
+      <div className="coords">
+        <label>Latitude<input type="number" step="any" value={value?.[0] ?? ''} onChange={(e) => e.target.value && pick([Number(e.target.value), value?.[1] ?? centre[1]])} /></label>
+        <label>Longitude<input type="number" step="any" value={value?.[1] ?? ''} onChange={(e) => e.target.value && pick([value?.[0] ?? centre[0], Number(e.target.value)])} /></label>
+      </div>
+      <Error message={error} />
+    </div>
+  )
 }
 
 /** Photo with the AI's boxes drawn over it. */
 export function Photo({ src, boxes = [], issue, alt }) {
   const matching = boxes.filter((b) => b.issue === issue)
-  const shown = matching.length ? matching : boxes.slice(0, 1)
+  // an issue can be recognised without an exact place; then there is no box to draw
+  const shown = (matching.length ? matching : boxes.slice(0, 1)).filter((b) => b.box)
   return (
     <figure className="photo">
       <div>

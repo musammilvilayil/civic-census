@@ -6,7 +6,7 @@ const ROUTE = 'M92 276C120 250 150 250 170 250H355V130L318 70'
 const STORY = [
   { title: 'Photo received', note: 'Pothole near a bus stop', pin: 'high' },
   { title: 'AI checked it', note: 'Pothole found, priority set', pin: 'high' },
-  { title: 'Crew on the way', note: 'Assigned to a road worker', pin: 'medium' },
+  { title: 'On the way', note: 'Sent to the nearest authority', pin: 'medium' },
   { title: 'Fixed', note: 'After photo sent to the citizen', pin: 'low' },
 ]
 

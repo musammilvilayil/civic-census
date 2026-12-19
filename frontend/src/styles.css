@@ -219,7 +219,6 @@ a.pick:hover i { background: var(--amber); color: var(--ink); }
 .s-resolved, .s-closed { background: #d8f1e6; color: var(--low); }
 .s-under-review { background: var(--amber-soft); color: var(--medium); }
 .s-rejected { background: #fdecea; color: var(--high); }
-.switch { flex-direction: row; align-items: center; gap: 0.5rem; }
 
 /* detail */
 .detail { max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }

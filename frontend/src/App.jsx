@@ -6,13 +6,16 @@ import { Login, Register } from './pages/Auth.jsx'
 import Report from './pages/Report.jsx'
 import Track from './pages/Track.jsx'
 import Detail from './pages/Detail.jsx'
-import { MyReports, Tasks } from './pages/Lists.jsx'
+import { MyReports } from './pages/Lists.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import { Categories, Users } from './pages/Admin.jsx'
 import { Logo } from './components.jsx'
 
 const Session = createContext(null)
 export const useSession = () => useContext(Session)
+
+// Anyone who is not signed in as an authority or admin is a normal user.
+export const isStaff = (user) => ['authority', 'admin'].includes(user?.role)
 
 function Bell() {
   const [items, setItems] = useState([])
@@ -60,18 +63,17 @@ function Bell() {
 }
 
 function Header() {
-  const { user, setUser } = useSession()
+  const { user, loadUser } = useSession()
   const navigate = useNavigate()
+  const staff = isStaff(user)
   const links = {
-    citizen: [['/my', 'My reports'], ['/track', 'Track']],
-    worker: [['/tasks', 'My tasks']],
     authority: [['/dashboard', 'Dashboard']],
     admin: [['/dashboard', 'Dashboard'], ['/users', 'People'], ['/categories', 'Categories']],
-  }[user?.role] || [['/track', 'Track a request']]
+  }[user?.role] || [['/my', 'My reports'], ['/track', 'Track']]
 
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' })
-    setUser(null)
+    await loadUser()
     navigate('/')
   }
 
@@ -82,16 +84,16 @@ function Header() {
         {links.map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}
       </nav>
       <div className="top-actions">
-        {user ? (
+        {user && <Bell />}
+        {staff ? (
           <>
-            <Bell />
-            <span className="who"><b>{user.name}</b><small>{user.role}{user.department ? ` · ${user.department}` : ''}</small></span>
+            <span className="who"><b>{user.name}</b><small>{user.role}</small></span>
             <button className="button ghost small" onClick={logout}>Sign out</button>
           </>
         ) : (
-          <NavLink to="/login" className="signin">Sign in</NavLink>
+          <NavLink to="/login" className="signin">Staff sign in</NavLink>
         )}
-        {(!user || user.role === 'citizen') && <Link to="/report" className="button accent small">Report an issue</Link>}
+        {!staff && <Link to="/report" className="button accent small">Report an issue</Link>}
       </div>
     </header>
   )
@@ -105,6 +107,12 @@ function Guard({ roles, children }) {
   return children
 }
 
+/** Reporting needs no account. Staff have their own pages instead. */
+function Public({ children }) {
+  const { user } = useSession()
+  return isStaff(user) ? <Navigate to={home[user.role]} replace /> : children
+}
+
 export default function App() {
   const [user, setUser] = useState(undefined)
   const [meta, setMeta] = useState(null)
@@ -112,11 +120,12 @@ export default function App() {
   const location = useLocation()
 
   const loadMeta = useCallback(() => api('/meta').then(setMeta).catch((e) => setError(e.message)), [])
+  const loadUser = useCallback(() => api('/auth/me').then((d) => setUser(d.user)).catch(() => setUser(null)), [])
 
   useEffect(() => {
     loadMeta()
-    api('/auth/me').then((d) => setUser(d.user)).catch(() => setUser(null))
-  }, [loadMeta])
+    loadUser()
+  }, [loadMeta, loadUser])
 
   // Braces matter: newer browsers return a promise from scrollTo, which React would try to call as cleanup.
   useEffect(() => {
@@ -128,7 +137,7 @@ export default function App() {
 
   const staff = ['authority', 'admin']
   return (
-    <Session.Provider value={{ user, setUser, meta, loadMeta }}>
+    <Session.Provider value={{ user, setUser, loadUser, meta, loadMeta }}>
       <a href="#main" className="skip">Skip to content</a>
       <Header />
       <main id="main">
@@ -137,9 +146,8 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/track" element={<Track />} />
-          <Route path="/report" element={<Guard roles={['citizen']}><Report /></Guard>} />
-          <Route path="/my" element={<Guard roles={['citizen']}><MyReports /></Guard>} />
-          <Route path="/tasks" element={<Guard roles={['worker']}><Tasks /></Guard>} />
+          <Route path="/report" element={<Public><Report /></Public>} />
+          <Route path="/my" element={<Public><MyReports /></Public>} />
           <Route path="/complaint/:id" element={<Guard><Detail /></Guard>} />
           <Route path="/dashboard" element={<Guard roles={staff}><Dashboard /></Guard>} />
           <Route path="/users" element={<Guard roles={['admin']}><Users /></Guard>} />
