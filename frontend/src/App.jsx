@@ -8,6 +8,7 @@ import Track from './pages/Track.jsx'
 import Detail from './pages/Detail.jsx'
 import { MyReports } from './pages/Lists.jsx'
 import Dashboard from './pages/Dashboard.jsx'
+import Statistics from './pages/Statistics.jsx'
 import { Categories, Users } from './pages/Admin.jsx'
 import { Logo } from './components.jsx'
 
@@ -51,7 +52,7 @@ function Bell() {
         <div className="popover" role="dialog" aria-label="Notifications">
           {items.length === 0 && <p className="muted pad">Nothing yet. Updates on your complaints land here.</p>}
           {items.map((n) => (
-            <button key={n.id} className={`note ${n.read ? '' : 'unread'}`} onClick={() => n.complaint_id && navigate(`/complaint/${n.complaint_id}`)}>
+            <button key={n.id} className={`note ${n.read ? '' : 'unread'}`} onClick={() => navigate(n.complaint_id ? `/complaint/${n.complaint_id}` : '/users') /* only join requests have no complaint */}>
               <span>{n.message}</span>
               <small>{when(n.at)}</small>
             </button>
@@ -67,8 +68,8 @@ function Header() {
   const navigate = useNavigate()
   const staff = isStaff(user)
   const links = {
-    authority: [['/dashboard', 'Dashboard']],
-    admin: [['/dashboard', 'Dashboard'], ['/users', 'People'], ['/categories', 'Categories']],
+    authority: [['/dashboard', 'Dashboard'], ['/statistics', 'Statistics']],
+    admin: [['/dashboard', 'Dashboard'], ['/statistics', 'Statistics'], ['/users', 'People'], ['/categories', 'Categories']],
   }[user?.role] || [['/my', 'My reports'], ['/track', 'Track']]
 
   const logout = async () => {
@@ -150,6 +151,7 @@ export default function App() {
           <Route path="/my" element={<Public><MyReports /></Public>} />
           <Route path="/complaint/:id" element={<Guard><Detail /></Guard>} />
           <Route path="/dashboard" element={<Guard roles={staff}><Dashboard /></Guard>} />
+          <Route path="/statistics" element={<Guard roles={staff}><Statistics /></Guard>} />
           <Route path="/users" element={<Guard roles={['admin']}><Users /></Guard>} />
           <Route path="/categories" element={<Guard roles={['admin']}><Categories /></Guard>} />
           <Route path="*" element={<Navigate to="/" replace />} />

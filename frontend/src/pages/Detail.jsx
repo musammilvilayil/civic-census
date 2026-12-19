@@ -191,7 +191,7 @@ export default function Detail() {
   return (
     <div className={`detail ${busy ? 'busy' : ''}`} aria-busy={busy}>
       <div className="detail-head">
-        <Link to={home[user.role]} className="back"><Arrow back /> {BACK[user.role]}</Link>
+        <Link to={state?.from || home[user.role]} className="back"><Arrow back /> {BACK[user.role]}</Link>
         {state?.created && <p className="success" role="status">Sent. Your tracking ID is <b>{c.tracking_id}</b>. Keep it to follow this from any phone or computer.</p>}
         <h1>{c.category}</h1>
         <p className="muted">{c.tracking_id} · {when(c.created_at)} · {c.department}</p>

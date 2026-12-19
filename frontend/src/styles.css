@@ -95,7 +95,6 @@ legend { font-weight: 600; font-size: 0.9rem; }
 .medium { max-width: 880px; }
 .wizard { max-width: 760px; }
 .wide { max-width: 1180px; }
-.page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.2rem; }
 .empty { text-align: center; padding: 3rem 1rem; border: 2px dashed var(--line); border-radius: var(--radius); color: var(--muted); margin-bottom: 2rem; }
 
 /* hero */
@@ -243,30 +242,32 @@ a.pick:hover i { background: var(--amber); color: var(--ink); }
 .stars .on { color: var(--amber); }
 
 /* dashboard */
-.stats { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.stat { padding: 0.8rem 1rem; box-shadow: -1px -1px 0 var(--line); }
-.stat b { display: block; font: 800 1.8rem var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
-.stat span { display: block; font-size: 0.8rem; line-height: 1.25; color: var(--muted); }
-.stat.hot { background: var(--high); }
-.stat.hot b, .stat.hot span { color: var(--white); }
-.board { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.2rem; margin: 1.2rem 0; align-items: start; }
-.board-map { position: sticky; top: 78px; height: calc(100vh - 96px); min-height: 360px; }
-.board-map .map { margin: 0; }
-.legend { position: absolute; left: 0.7rem; bottom: 0.2rem; z-index: 500; display: flex; gap: 0.9rem; background: var(--white); border-radius: 99px; padding: 0.25rem 0.9rem; font-size: 0.8rem; font-weight: 700; box-shadow: 0 6px 16px -6px rgb(11 59 60 / 40%); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; margin: 1.4rem 0 1.6rem; }
+.toolbar input { flex: 1 1 16rem; width: auto; min-width: 0; border-radius: 99px; padding: 0.55rem 1.1rem; }
+.task .row-tags { max-width: 11rem; }
+.next { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.4rem; flex: 0 0 11.5rem; font-weight: 700; color: var(--ink); }
+.row:hover .next .arrow { transform: translateX(4px); }
+.with { flex: 0 0 11.5rem; text-align: right; line-height: 1.35; font-size: 0.92rem; }
+.with small { display: block; color: var(--muted); }
+.quiet { margin-bottom: 2rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.7rem; font-size: 0.88rem; color: var(--muted); }
 .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.35rem; background: var(--low); }
 .legend .l-high::before { background: var(--high); }
 .legend .l-medium::before { background: #e08a00; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.4rem 1rem; margin: 1.6rem 0 2rem; }
+.stats div { display: flex; flex-direction: column-reverse; }
+.stats dt { color: var(--muted); font-size: 0.9rem; }
+.stats dd { margin: 0; font: 700 1.6rem/1.2 var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
 .tabs { display: flex; gap: 0.3rem; overflow-x: auto; padding: 0.3rem; background: #e3ecea; border-radius: 99px; width: max-content; max-width: 100%; }
+.tabs b { margin-left: 0.4rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tabs button { border: 0; background: none; border-radius: 99px; padding: 0.4rem 0.9rem; font: 700 0.85rem var(--body); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-pressed='true'] { background: var(--ink); color: var(--white); }
 .filters { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: flex-end; margin: 0.9rem 0; }
 .filters label { min-width: 130px; }
 .filters .grow { flex: 1; }
-.board .row { flex-wrap: wrap; }
-.board .row-main { flex: 1 1 15rem; }
-.board .row-tags { margin-left: auto; }
-.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.charts > :first-child { grid-column: 1 / -1; }
 .columns { display: flex; align-items: flex-end; gap: 4px; height: 160px; }
 .columns span { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .columns i { display: block; width: 100%; min-height: 3px; background: var(--ink-2); border-radius: 5px 5px 0 0; transition: background-color 0.2s; }
@@ -294,12 +295,11 @@ tbody tr:hover { background: #f6faf9; }
 @keyframes drive { 0%, 40% { offset-distance: 0%; opacity: 0; } 50% { opacity: 1; } 75% { offset-distance: 100%; opacity: 1; } 80%, 100% { offset-distance: 100%; opacity: 0; } }
 @keyframes scan { to { background-position: -150% 0; } }
 
-@media (max-width: 1100px) {
-  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
 @media (max-width: 900px) {
-  .board, .charts, .split { grid-template-columns: minmax(0, 1fr); }
-  .board-map { position: static; height: 300px; min-height: 0; order: -1; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .detail-side { display: contents; }
+  .detail-head { order: -2; }
+  .detail .actions, .detail-side > .error { order: -1; } /* what to do comes before the photo and map */
   .picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flow li::after { display: none; }
@@ -316,6 +316,14 @@ tbody tr:hover { background: #f6faf9; }
   .picker, .flow { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  .top nav { gap: 0.9rem; font-size: 0.95rem; }
+  .toolbar .tabs:first-child { width: 100%; }
+  .toolbar input { flex-basis: 9rem; }
+  .toolbar .tabs:first-child button { flex: 1 0 auto; padding: 0.5rem 0.55rem; }
+  .task .row-tags { max-width: none; }
+  .task .row-tags:empty { display: none; }
+  .next, .with { flex: 1 0 100%; justify-content: flex-start; text-align: left; }
   .ticket { width: 12.5rem; padding: 0.65rem 0.8rem; }
   .brand span { display: none; }
   .row { flex-wrap: wrap; }
